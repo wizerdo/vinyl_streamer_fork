@@ -1,7 +1,7 @@
-name: "Vinyl Listener"
-version: "1.5.1"
-slug: "vinyl_listener"
-description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
+name: "Vinyl Listener (Stream)"
+version: "1.5.1-stream.1"
+slug: "vinyl_listener_stream"
+description: "Identifies vinyl from an Icecast/HTTP stream or a sound card and publishes the track to MQTT."
 arch:
   - aarch64
   - amd64
@@ -12,13 +12,19 @@ audio: true
 map:
   - share:rw
 options:
+  audio_source: "stream"
+  stream_url: "http://192.168.1.50:8000/turntable.mp3"
+  icecast_admin_user: "admin"
+  icecast_admin_password: ""
+  idle_timeout_seconds: 300
   mqtt_host: ""
+  mqtt_port: 1883
   mqtt_user: ""
   mqtt_password: ""
   acr_access_key: ""
   acr_access_secret: ""
   max_retries: 3
-  turntable_entity: "switch.turntable"
+  turntable_entity: ""
   silence_gap_seconds: 2.0
   sample_delay_seconds: 5
   speed_correction: 1.0
@@ -35,13 +41,19 @@ options:
   lastfm_username: ""
   lastfm_password: ""
 schema:
+  audio_source: list(stream|local)
+  stream_url: str?
+  icecast_admin_user: str?
+  icecast_admin_password: password?
+  idle_timeout_seconds: int(0,3600)
   mqtt_host: str
+  mqtt_port: port
   mqtt_user: str
   mqtt_password: password
   acr_access_key: str?
   acr_access_secret: str?
   max_retries: int(1,10)
-  turntable_entity: match(^switch\..+)
+  turntable_entity: str?
   silence_gap_seconds: float(0.1,30.0)
   sample_delay_seconds: int(0,30)
   speed_correction: float(0.5,1.5)

@@ -1,3 +1,25 @@
+# Vinyl Listener (Stream fork)
+
+Fork of [Thrasher2020/vinyl_listener](https://github.com/Thrasher2020/vinyl_listener) (Apache 2.0) that can listen to a **network audio stream** (Icecast/HTTP, e.g. `http://192.168.1.50:8000/turntable.mp3`) instead of a USB sound card.
+
+## Changes in this fork
+- `audio_source: stream` reads the stream through one persistent ffmpeg connection and a 40 s ring buffer (`stream_source.py`). `.m3u`/`.pls` playlist URLs are resolved automatically. `local` keeps the original sound-card behaviour.
+- `turntable_entity` is optional: without it, a stream that delivers audio counts as "on".
+- New **album** sensor (`sensor.vinyl_listener_vinyl_album`). Album and cover come from Shazam first, then iTunes / Last.fm.
+- Optional Icecast metadata update (`icecast_admin_password`): writes "Artist - Title" into the stream, so Sonos shows it.
+- `idle_timeout_seconds`: resets the sensors to Idle after long silence while the stream keeps running.
+- Silence gap is now measured in real seconds; calibration is capped at 6000 if it accidentally samples music.
+- iTunes search no longer appends "Metal" to every query.
+- `mqtt_port` option. Dockerfile always builds from `python:3.11-slim`.
+- Slug changed to `vinyl_listener_stream`, so it can sit next to the original.
+
+## Install as a local app
+1. Copy the `vinyl_listener` folder to `/addons/vinyl_listener_stream` on your Home Assistant machine (Samba or SSH app).
+2. Settings → Apps → App store → ⋮ → Check for updates. It appears under **Local apps**.
+3. Install, set `stream_url` (use an IP address, not `.local`) and your MQTT details, start it.
+
+---
+
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 

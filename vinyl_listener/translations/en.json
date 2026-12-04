@@ -1,8 +1,32 @@
 {
   "configuration": {
+    "audio_source": {
+      "name": "Audio Source",
+      "description": "'stream' reads an Icecast/HTTP stream (stream_url). 'local' uses the sound card selected in the Audio section."
+    },
+    "stream_url": {
+      "name": "Stream URL",
+      "description": "Your turntable stream, e.g. http://192.168.1.50:8000/turntable.mp3. .m3u/.pls playlists are resolved automatically. Use an IP address: .local names often do not resolve inside the app."
+    },
+    "icecast_admin_user": {
+      "name": "Icecast Admin User",
+      "description": "Used to write 'Artist - Title' into the stream metadata so Sonos shows it."
+    },
+    "icecast_admin_password": {
+      "name": "Icecast Admin Password",
+      "description": "Leave empty to skip updating the stream metadata."
+    },
+    "idle_timeout_seconds": {
+      "name": "Idle Timeout (Seconds)",
+      "description": "Reset the sensors to Idle after this much silence while the stream keeps running. 0 disables."
+    },
     "mqtt_host": {
       "name": "MQTT Broker IP",
       "description": "The IP address of your MQTT server."
+    },
+    "mqtt_port": {
+      "name": "MQTT Port",
+      "description": "Port of your MQTT broker (default 1883)."
     },
     "mqtt_user": {
       "name": "MQTT Username",
@@ -25,8 +49,8 @@
       "description": "The maximum number of consecutive ACRCloud identification attempts before locking out the track to save daily API credits."
     },
     "turntable_entity": {
-      "name": "Turntable Switch Entity",
-      "description": "The switch or smart plug that monitors the physical turntable power state."
+      "name": "Turntable Entity (optional)",
+      "description": "Optional switch/smart plug that shows the turntable is on. Leave empty to treat a stream that delivers audio as 'on'."
     },
     "silence_gap_seconds": {
       "name": "Silence Gap (Seconds)",

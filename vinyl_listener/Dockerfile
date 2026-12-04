@@ -1,5 +1,5 @@
-ARG BUILD_FROM=python:3.11-slim
-FROM $BUILD_FROM
+# Debian-based on purpose: apt-get below does not work on the Alpine HA base image
+FROM python:3.11-slim
 
 # Install ALSA, the required PulseAudio bridge plugins, and ffmpeg
 RUN apt-get update && apt-get install -y \
@@ -17,7 +17,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the app logic
-COPY run.py ./
+COPY run.py stream_source.py ./
 
 # Run the script
 CMD [ "python", "-u", "./run.py" ]

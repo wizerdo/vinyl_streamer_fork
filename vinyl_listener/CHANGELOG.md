@@ -1,3 +1,9 @@
+## [1.5.1-stream.1] - 2026-12-04 (fork)
+### Added
+- Network stream input (Icecast/HTTP, .m3u/.pls), album sensor, Icecast metadata update, idle timeout, MQTT port option.
+### Changed
+- Turntable entity optional; real-time silence measurement; calibration cap; iTunes search without "Metal".
+
 # Changelog
 
 ## [1.5.1] - 2026-09-22
