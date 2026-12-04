@@ -17,7 +17,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the app logic
-COPY run.py stream_source.py ./
+COPY run.py stream_source.py level_detector.py ./
 
 # Run the script
 CMD [ "python", "-u", "./run.py" ]

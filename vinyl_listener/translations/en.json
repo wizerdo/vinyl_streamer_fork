@@ -53,8 +53,8 @@
       "description": "Optional switch/smart plug that shows the turntable is on. Leave empty to treat a stream that delivers audio as 'on'."
     },
     "silence_gap_seconds": {
-      "name": "Silence Gap (Seconds)",
-      "description": "The duration of silence required to trigger the next track detection loop."
+      "name": "Track Gap (Seconds)",
+      "description": "How long the level must stay below the gap threshold (clicks and pops are ignored) before the next track is identified."
     },
     "sample_delay_seconds": {
       "name": "Initial Sample Delay (Seconds)",
@@ -64,13 +64,17 @@
       "name": "Idle Artwork URL",
       "description": "A web URL or local path to the image displayed when the turntable is turned off."
     },
-    "auto_calibrate": {
-      "name": "Auto Calibrate",
-      "description": "Sample preamp and ambient line noise for 5 seconds upon spin-up to automatically adjust volume thresholds."
+    "music_margin_db": {
+      "name": "Music Margin (dB)",
+      "description": "How far above the learned noise floor (hiss, hum, idle stream) the level must be, for 4 seconds, before it counts as music. Raise it if noise still triggers detection."
     },
-    "manual_threshold": {
-      "name": "Manual Volume Threshold",
-      "description": "If Auto Calibrate is disabled, the script uses this fixed volume limit to detect when a song starts (Max: 32000). If Auto Calibrate is enabled, this number is ignored."
+    "gap_drop_db": {
+      "name": "Track Gap Drop (dB)",
+      "description": "How far the level must drop below the recent music level to count as the gap between two tracks."
+    },
+    "max_noise_floor_db": {
+      "name": "Max Noise Floor (dBFS)",
+      "description": "Upper limit for the learned noise floor, so long or quiet records cannot raise it too far."
     },
     "debug_mode": {
       "name": "Debug Mode (Keep Audio Sample)",

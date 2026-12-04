@@ -1,5 +1,5 @@
 name: "Vinyl Listener (Stream)"
-version: "1.5.1-stream.1"
+version: "1.5.1-stream.2"
 slug: "vinyl_listener_stream"
 description: "Identifies vinyl from an Icecast/HTTP stream or a sound card and publishes the track to MQTT."
 arch:
@@ -31,9 +31,9 @@ options:
   speed_search: false
   audd_api_token: ""
   idle_image_url: "https://example.com/default_idle.png"
-  auto_calibrate: true
-  manual_threshold: 500
-  needle_drop_floor: 300
+  music_margin_db: 15
+  gap_drop_db: 20
+  max_noise_floor_db: -45
   debug_mode: false
   lastfm_enabled: false
   lastfm_api_key: ""
@@ -60,9 +60,9 @@ schema:
   speed_search: bool
   audd_api_token: password?
   idle_image_url: str
-  auto_calibrate: bool
-  manual_threshold: int(10,32000)
-  needle_drop_floor: int(10,32000)
+  music_margin_db: int(6,40)
+  gap_drop_db: int(6,40)
+  max_noise_floor_db: int(-80,-20)
   debug_mode: bool
   lastfm_enabled: bool
   lastfm_api_key: str?

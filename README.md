@@ -8,7 +8,12 @@ Fork of [Thrasher2020/vinyl_listener](https://github.com/Thrasher2020/vinyl_list
 - New **album** sensor (`sensor.vinyl_listener_vinyl_album`). Album and cover come from Shazam first, then iTunes / Last.fm.
 - Optional Icecast metadata update (`icecast_admin_password`): writes "Artist - Title" into the stream, so Sonos shows it.
 - `idle_timeout_seconds`: resets the sensors to Idle after long silence while the stream keeps running.
-- Silence gap is now measured in real seconds; calibration is capped at 6000 if it accidentally samples music.
+- **Noise-proof music detection** (`level_detector.py`) replaces the one-off peak calibration:
+  - click-robust RMS level in dBFS (median of 50 ms blocks), so pops and run-out-groove clicks don't count;
+  - the noise floor (preamp hiss, hum, idle stream) is learned continuously; music must stay `music_margin_db` above it for 4 s;
+  - a steady signal (hiss/hum, even loud or suddenly appearing) is never treated as music;
+  - track gaps = a drop of `gap_drop_db` below the recent music level for `silence_gap_seconds`, tolerant of clicks;
+  - new MQTT sensors: audio level, noise floor, music threshold (dBFS) and a "music detected" binary sensor. The button now relearns the noise floor.
 - iTunes search no longer appends "Metal" to every query.
 - `mqtt_port` option. Dockerfile always builds from `python:3.11-slim`.
 - Slug changed to `vinyl_listener_stream`, so it can sit next to the original.

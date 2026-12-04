@@ -14,7 +14,8 @@ import asyncio
 from urllib.parse import urlparse
 from shazamio import Shazam
 import pylast
-from stream_source import StreamReader, sample_levels
+from stream_source import StreamReader, level_rms
+from level_detector import LevelDetector, rms_db
 
 # Load config from Home Assistant options
 with open('/data/options.json') as f:
@@ -42,9 +43,9 @@ REQUIRED_SILENCE_SEC = config.get('silence_gap_seconds', 2)
 IDLE_IMAGE = config.get('idle_image_url', '')
 
 # New Features Configuration
-AUTO_CALIBRATE = config.get('auto_calibrate', True)
-MANUAL_THRESHOLD = config.get('manual_threshold', 500)
-NEEDLE_DROP_FLOOR = config.get('needle_drop_floor', 300)
+MUSIC_MARGIN_DB = float(config.get('music_margin_db', 15))
+GAP_DROP_DB = float(config.get('gap_drop_db', 20))
+MAX_NOISE_FLOOR_DB = float(config.get('max_noise_floor_db', -45))
 LASTFM_ENABLED = config.get('lastfm_enabled', False)
 LASTFM_KEY = config.get('lastfm_api_key')
 MAX_RETRIES = config.get('max_retries', 3)
@@ -55,8 +56,8 @@ SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
 AUDD_TOKEN = config.get('audd_api_token', '')
 
-# Initialize global threshold
-global_volume_threshold = MANUAL_THRESHOLD
+detector = LevelDetector(music_margin_db=MUSIC_MARGIN_DB, gap_drop_db=GAP_DROP_DB,
+                         max_floor_db=MAX_NOISE_FLOOR_DB)
 
 stream = None
 if AUDIO_SOURCE == 'stream':
@@ -67,17 +68,19 @@ if AUDIO_SOURCE == 'stream':
         print("⚠️ The stream URL uses a .local hostname. Containers often cannot resolve these; use an IP address if the stream does not connect.")
     stream = StreamReader(STREAM_URL).start()
 
-def get_volume():
-    """Peak level of the most recent audio, from the stream or the sound card."""
+def get_level_db():
+    """RMS level (dBFS) of the most recent audio, from the stream or the sound card."""
     if stream:
-        return stream.peak(0.3)
-    return get_local_volume()
+        if not stream.is_receiving():
+            return -90.0
+        return rms_db(level_rms(stream.latest(0.5)))
+    return rms_db(level_rms(record_raw(1)))
 
 def record_raw(seconds):
     if stream:
         return stream.capture_raw(seconds)
     process = subprocess.run(
-        ["arecord", "-D", "pulse", "-d", str(seconds), "-f", "S16_LE", "-r", "16000", "-t", "raw"],
+        ["arecord", "-D", "pulse", "-d", str(seconds), "-f", "S16_LE", "-r", "44100", "-c", "2", "-t", "raw"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return process.stdout if process.returncode == 0 else b""
 
@@ -88,45 +91,11 @@ def record_sample(path, seconds):
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     return process.returncode == 0
 
-def get_local_volume():
-    process = subprocess.run([
-        "arecord", "-D", "pulse", "-d", "1", "-f", "S16_LE", "-r", "16000", "-t", "raw"
-    ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    
-    if process.returncode != 0:
-        return 0
-        
-    data = process.stdout
-    if not data:
-        return 0
-        
-    count = len(data) // 2
-    shorts = struct.unpack(f"{count}h", data)
-    return max(abs(x) for x in shorts) if shorts else 0
-
-def calibrate_noise_floor():
-    """Samples the lead-in groove right after the needle drops to set the threshold."""
-    print("🎧 Needle drop detected. Calibrating noise floor...")
-    data = record_raw(1.5 if stream else 2)
-    if not data:
-        return global_volume_threshold
-    levels = sorted(sample_levels(data))
-    floor = levels[int(len(levels) * 0.95)] if levels else 0
-    new_threshold = max(300, int(floor * 2.5))
-    if new_threshold > 6000:
-        # Music instead of lead-in groove was sampled; don't lock ourselves out.
-        print(f"⚠️ Calibration heard loud audio (floor {int(floor)}). Capping threshold at 6000.")
-        new_threshold = 6000
-    print(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
-    return new_threshold
-
 # 1. DEFINE MQTT MESSAGE CALLBACK FIRST
 def on_message(client, userdata, msg):
-    global global_volume_threshold
-    
     if msg.topic == "home/vinyl/command/calibrate":
-        print("👆 Manual calibration triggered via Home Assistant!")
-        global_volume_threshold = calibrate_noise_floor()
+        print("👆 Relearning noise floor (triggered via Home Assistant).")
+        detector.relearn()
 
 # 2. INITIALIZE CLIENTS
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -165,8 +134,36 @@ def setup_mqtt_discovery():
         }
         client.publish(f"homeassistant/sensor/vinyl_listener/{sensor}/config", json.dumps(payload), retain=True)
      
+    level_sensors = {
+        "level": ("Vinyl Audio Level", "{{ value_json.level }}"),
+        "noise_floor": ("Vinyl Noise Floor", "{{ value_json.floor }}"),
+        "music_threshold": ("Vinyl Music Threshold", "{{ value_json.music_threshold }}"),
+    }
+    for key, (name, template) in level_sensors.items():
+        payload = {
+            "name": name,
+            "unique_id": f"vinyl_listener_{key}",
+            "state_topic": "home/vinyl/level",
+            "value_template": template,
+            "unit_of_measurement": "dBFS",
+            "state_class": "measurement",
+            "icon": "mdi:waveform",
+            "device": device_info
+        }
+        client.publish(f"homeassistant/sensor/vinyl_listener/{key}/config", json.dumps(payload), retain=True)
+
+    music_payload = {
+        "name": "Vinyl Music Detected",
+        "unique_id": "vinyl_listener_music",
+        "state_topic": "home/vinyl/level",
+        "value_template": "{{ 'ON' if value_json.music else 'OFF' }}",
+        "icon": "mdi:record-player",
+        "device": device_info
+    }
+    client.publish("homeassistant/binary_sensor/vinyl_listener/music/config", json.dumps(music_payload), retain=True)
+
     button_payload = {
-        "name": "Calibrate Noise Floor",
+        "name": "Relearn Noise Floor",
         "unique_id": "vinyl_listener_calibrate_btn",
         "command_topic": "home/vinyl/command/calibrate",
         "icon": "mdi:tune",
@@ -464,24 +461,31 @@ def handle_shutdown(signum, frame):
 def idle_payload():
     return {"title": "Idle", "artist": "Turntable", "album": "", "album_art": IDLE_IMAGE}
 
+def publish_levels(music):
+    client.publish("home/vinyl/level", json.dumps({
+        "level": round(detector.level, 1),
+        "floor": round(detector.floor, 1) if detector.floor is not None else None,
+        "music_threshold": round(detector.music_threshold, 1),
+        "music": bool(music),
+    }))
+
 def main_loop():
-    global global_volume_threshold
     source = f"stream {STREAM_URL}" if stream else "local sound card"
     print(f"Vinyl Listener hybrid service started. Listening to {source}...")
 
     in_track_lock = False
-    silence_seconds = 0.0
     next_retry_time = 0
     last_turntable_state = None
     failed_attempts = 0
-    calibration_pending = False
-    last_sound_time = time.time()
+    last_music_time = time.time()
     idle_published = False
     last_tick = time.time()
+    last_level_publish = 0
+    last_debug_log = 0
+    floor_announced = False
 
     while True:
         now = time.time()
-        dt = now - last_tick
         last_tick = now
 
         turntable_on = is_turntable_on()
@@ -489,125 +493,111 @@ def main_loop():
         if turntable_on != last_turntable_state:
             label = TURNTABLE_ENTITY or "stream"
             print(f"🎛️ Turntable ({label}) state changed to: {'ON' if turntable_on else 'OFF'}")
-
             if turntable_on:
-                calibration_pending = AUTO_CALIBRATE
-                last_sound_time = time.time()
-
+                last_music_time = now
             if not turntable_on and last_turntable_state is True:
                 print("🛑 Turntable is OFF. Clearing MQTT track data.")
                 publish_now_playing(idle_payload())
                 idle_published = True
                 failed_attempts = 0
-
             last_turntable_state = turntable_on
 
         if not turntable_on:
             in_track_lock = False
-            silence_seconds = 0.0
             time.sleep(1 if stream else 5)
             last_tick = time.time()
             continue
 
-        volume = get_volume()
+        music = detector.update(get_level_db(), now)
 
-        # Long silence on a stream that keeps running (record finished, arm lifted)
-        if volume >= global_volume_threshold:
-            last_sound_time = time.time()
+        if detector.floor is not None and not floor_announced:
+            print(f"📏 Noise floor learned: {detector.floor:.1f} dBFS. Music threshold: {detector.music_threshold:.1f} dBFS.")
+            floor_announced = True
+        if now - last_level_publish >= 10:
+            publish_levels(music)
+            last_level_publish = now
+        if DEBUG_MODE and now - last_debug_log >= 5:
+            ml = detector.music_level
+            print(f"🐛 [DEBUG] level {detector.level:.1f} | floor {detector.floor if detector.floor is None else round(detector.floor, 1)}"
+                  f" | music thr {detector.music_threshold:.1f} | gap thr {detector.gap_threshold:.1f}"
+                  f" | music lvl {ml if ml is None else round(ml, 1)} | steady {detector.steady} | music {music}")
+            last_debug_log = now
+
+        # No music for a long time while the stream keeps running (only noise)
+        if music:
+            last_music_time = now
             idle_published = False
-        elif IDLE_TIMEOUT and not idle_published and time.time() - last_sound_time > IDLE_TIMEOUT:
-            print(f"💤 No music for {IDLE_TIMEOUT}s. Clearing MQTT track data.")
+        elif IDLE_TIMEOUT and not idle_published and now - last_music_time > IDLE_TIMEOUT:
+            print(f"💤 No music for {IDLE_TIMEOUT}s (only noise). Clearing MQTT track data.")
             publish_now_playing(idle_payload())
             idle_published = True
             in_track_lock = False
             failed_attempts = 0
-            calibration_pending = AUTO_CALIBRATE
-
-        if calibration_pending:
-            if volume >= NEEDLE_DROP_FLOOR:
-                global_volume_threshold = calibrate_noise_floor()
-                calibration_pending = False
-                last_tick = time.time()
-            time.sleep(0.1)
-            continue
 
         if in_track_lock:
-            if volume < global_volume_threshold:
-                silence_seconds += dt
-                if silence_seconds >= REQUIRED_SILENCE_SEC:
-                    print(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s of silence). Arming for next song.")
-                    in_track_lock = False
-                    silence_seconds = 0.0
+            if detector.quiet_for(REQUIRED_SILENCE_SEC, now):
+                print(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s quiet). Arming for next song.")
+                in_track_lock = False
+        elif music:
+            if now < next_retry_time:
+                time.sleep(0.1)
+                continue
+
+            if failed_attempts == 0 and SAMPLE_DELAY > 0:
+                print(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
+                time.sleep(SAMPLE_DELAY)
+
+            sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
+            print(f"🔊 Capturing fingerprint sample to {sample_file}...")
+
+            if not record_sample(sample_file, 12):
+                print("⚠️ Could not capture a sample.")
+                last_tick = time.time()
+                continue
+
+            recognition_file = sample_file
+            corrected_file = None
+            if SPEED_CORRECTION != 1.0:
+                corrected_file = "/share/debug_sample_corrected.wav" if DEBUG_MODE else "/tmp/sample_corrected.wav"
+                if resample_wav(sample_file, corrected_file, SPEED_CORRECTION):
+                    recognition_file = corrected_file
+                else:
+                    corrected_file = None
+                    if DEBUG_MODE:
+                        print("🐛 [DEBUG] Speed correction resample failed; using original capture.")
+
+            result = asyncio.run(identify_hybrid(recognition_file))
+
+            if result:
+                art = get_album_art(result['artist'], result['title'])
+                payload = {
+                    "title": result['title'],
+                    "artist": result['artist'],
+                    "album": result.get('album') or itunes_album,
+                    "album_art": result.get('album_art') or art or IDLE_IMAGE,
+                }
+                print(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}"
+                      f"{' (' + payload['album'] + ')' if payload['album'] else ''}")
+                publish_now_playing(payload)
+                idle_published = False
+                scrobble_track(result['artist'], result['title'])
+                in_track_lock = True
+                failed_attempts = 0
             else:
-                silence_seconds = 0.0
-        else:
-            if volume >= global_volume_threshold:
-                if time.time() < next_retry_time:
-                    time.sleep(0.1)
-                    continue
-
-                if failed_attempts == 0 and SAMPLE_DELAY > 0:
-                    print(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
-                    time.sleep(SAMPLE_DELAY)
-
-                sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
-                print(f"🔊 Capturing fingerprint sample to {sample_file}...")
-
-                if not record_sample(sample_file, 12):
-                    print("⚠️ Could not capture a sample.")
-                    last_tick = time.time()
-                    continue
-
-                recognition_file = sample_file
-                corrected_file = None
-                if SPEED_CORRECTION != 1.0:
-                    corrected_file = "/share/debug_sample_corrected.wav" if DEBUG_MODE else "/tmp/sample_corrected.wav"
-                    if resample_wav(sample_file, corrected_file, SPEED_CORRECTION):
-                        recognition_file = corrected_file
-                    else:
-                        corrected_file = None
-                        if DEBUG_MODE:
-                            print("🐛 [DEBUG] Speed correction resample failed; using original capture.")
-
-                result = asyncio.run(identify_hybrid(recognition_file))
-
-                if result:
-                    art = get_album_art(result['artist'], result['title'])
-                    payload = {
-                        "title": result['title'],
-                        "artist": result['artist'],
-                        "album": result.get('album') or itunes_album,
-                        "album_art": result.get('album_art') or art or IDLE_IMAGE,
-                    }
-
-                    print(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}"
-                          f"{' (' + payload['album'] + ')' if payload['album'] else ''}")
-                    publish_now_playing(payload)
-                    idle_published = False
-
-                    scrobble_track(result['artist'], result['title'])
-
+                failed_attempts += 1
+                if failed_attempts >= MAX_RETRIES:
+                    print(f"❌ Failed to identify audio {MAX_RETRIES} times. Locking out until next track to save API credits.")
+                    payload = {"title": "Unknown Track", "artist": "Unknown Artist", "album": "", "album_art": IDLE_IMAGE}
+                    client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
                     in_track_lock = True
-                    silence_seconds = 0.0
                     failed_attempts = 0
                 else:
-                    failed_attempts += 1
-                    if failed_attempts >= MAX_RETRIES:
-                        print(f"❌ Failed to identify audio {MAX_RETRIES} times. Locking out until next track to save API credits.")
-                        payload = {"title": "Unknown Track", "artist": "Unknown Artist", "album": "", "album_art": IDLE_IMAGE}
-                        client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
+                    print(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
+                    next_retry_time = time.time() + 15
 
-                        in_track_lock = True
-                        silence_seconds = 0.0
-                        failed_attempts = 0
-                    else:
-                        print(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
-                        next_retry_time = time.time() + 15
-
-                if not DEBUG_MODE:
-                    cleanup_files([sample_file, corrected_file])
-
-                last_tick = time.time()
+            if not DEBUG_MODE:
+                cleanup_files([sample_file, corrected_file])
+            last_tick = time.time()
 
         time.sleep(0.1)
 

@@ -146,17 +146,6 @@ class StreamReader:
             return b""
         return self.latest(seconds)
 
-    def peak(self, seconds=0.3):
-        """Highest absolute sample value over the last `seconds` (0-32767)."""
-        if not self.is_receiving():
-            return 0
-        data = self.latest(seconds)
-        if not data:
-            return 0
-        samples = array("h")
-        samples.frombytes(data)
-        return max(max(samples), -min(samples)) if samples else 0
-
     def capture_wav(self, path, seconds):
         data = self.capture_raw(seconds)
         if not data:
@@ -169,8 +158,21 @@ class StreamReader:
         return True
 
 
-def sample_levels(data):
-    """Absolute sample values of raw s16le PCM, used for calibration."""
+def rms_of(data):
+    """RMS of raw s16le PCM (0-32768 scale)."""
     samples = array("h")
     samples.frombytes(data[: len(data) - len(data) % 2])
-    return [abs(x) for x in samples]
+    if not samples:
+        return 0.0
+    return (sum(x * x for x in samples) / len(samples)) ** 0.5
+
+
+def level_rms(data, block_seconds=0.05):
+    """Click-robust level: median RMS of short blocks. A click or pop only
+    lifts one 50 ms block, so it barely changes the result."""
+    block = int(block_seconds * BYTES_PER_SECOND)
+    block -= block % BYTES_PER_FRAME
+    if block <= 0 or len(data) < block:
+        return rms_of(data)
+    values = sorted(rms_of(data[i:i + block]) for i in range(0, len(data) - block + 1, block))
+    return values[len(values) // 2]

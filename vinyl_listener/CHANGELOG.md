@@ -1,3 +1,10 @@
+## [1.5.1-stream.2] - 2026-12-04 (fork)
+### Changed
+- Noise-proof music detection: learned noise floor, click-robust RMS, steady-noise rejection, click-tolerant gap detection.
+- Replaced auto_calibrate / manual_threshold / needle_drop_floor with music_margin_db / gap_drop_db / max_noise_floor_db.
+### Added
+- MQTT sensors for audio level, noise floor, music threshold and music detected.
+
 ## [1.5.1-stream.1] - 2026-12-04 (fork)
 ### Added
 - Network stream input (Icecast/HTTP, .m3u/.pls), album sensor, Icecast metadata update, idle timeout, MQTT port option.
