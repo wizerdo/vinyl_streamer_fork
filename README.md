@@ -18,6 +18,9 @@ Fork of [Thrasher2020/vinyl_listener](https://github.com/Thrasher2020/vinyl_list
 - `mqtt_port` option. Dockerfile always builds from `python:3.11-slim`.
 - Slug changed to `vinyl_listener_stream`, so it can sit next to the original.
 
+## Install from GitHub
+Settings → Apps → App store → ⋮ → Repositories → add `https://github.com/wizerdo/vinyl_streamer_fork`, then install **Vinyl Listener (Stream)**.
+
 ## Install as a local app
 1. Copy the `vinyl_listener` folder to `/addons/vinyl_listener_stream` on your Home Assistant machine (Samba or SSH app).
 2. Settings → Apps → App store → ⋮ → Check for updates. It appears under **Local apps**.
