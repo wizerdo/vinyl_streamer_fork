@@ -1,3 +1,7 @@
+## [1.5.1-stream.3] - 2026-12-08 (fork)
+### Fixed
+- "Music detected" is published to MQTT the moment it changes, before the fingerprint sample is taken. Automations that start playback on it no longer wait 20-30 s.
+
 ## [1.5.1-stream.2] - 2026-12-04 (fork)
 ### Changed
 - Noise-proof music detection: learned noise floor, click-robust RMS, steady-noise rejection, click-tolerant gap detection.

@@ -481,6 +481,7 @@ def main_loop():
     idle_published = False
     last_tick = time.time()
     last_level_publish = 0
+    last_music_published = None
     last_debug_log = 0
     floor_announced = False
 
@@ -513,9 +514,11 @@ def main_loop():
         if detector.floor is not None and not floor_announced:
             print(f"📏 Noise floor learned: {detector.floor:.1f} dBFS. Music threshold: {detector.music_threshold:.1f} dBFS.")
             floor_announced = True
-        if now - last_level_publish >= 10:
+        # Music on/off right away (automations wait on it); levels every 10 s
+        if music != last_music_published or now - last_level_publish >= 10:
             publish_levels(music)
             last_level_publish = now
+            last_music_published = music
         if DEBUG_MODE and now - last_debug_log >= 5:
             ml = detector.music_level
             print(f"🐛 [DEBUG] level {detector.level:.1f} | floor {detector.floor if detector.floor is None else round(detector.floor, 1)}"
