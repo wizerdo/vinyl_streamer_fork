@@ -541,7 +541,7 @@ def main_loop():
             if detector.quiet_for(REQUIRED_SILENCE_SEC, now):
                 print(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s quiet). Arming for next song.")
                 in_track_lock = False
-        elif music:
+        elif music and not detector.is_gap():
             if now < next_retry_time:
                 time.sleep(0.1)
                 continue

@@ -40,8 +40,14 @@ def _percentile(values, p):
 class LevelDetector:
     def __init__(self, music_margin_db=15.0, gap_drop_db=20.0, max_floor_db=-45.0,
                  start_hold=4.0, floor_window=600.0, floor_rise_db_per_min=1.0,
-                 steady_std_db=1.5, steady_window=10.0, short_window=2.5, short_std_db=0.5, steady_rise_db_per_min=15.0):
+                 steady_std_db=1.5, steady_window=10.0, short_window=2.5, short_std_db=0.5, steady_rise_db_per_min=15.0,
+                 release_margin_db=6.0, release_hold=20.0):
         self.music_margin_db = music_margin_db
+        # Once music is on it stays on until the level has been within
+        # release_margin_db of the floor for release_hold seconds, so quiet
+        # passages and fade-outs don't switch it off (hysteresis).
+        self.release_margin_db = release_margin_db
+        self.release_hold = release_hold
         self.gap_drop_db = gap_drop_db
         self.max_floor_db = max_floor_db
         self.start_hold = start_hold
@@ -61,6 +67,8 @@ class LevelDetector:
         self._recent = deque()       # (t, db) of everything, for steadiness
         self.steady = False
         self._above_since = None
+        self._music_on = False
+        self._below_since = None
         self._last_floor_update = None
         self.level = MIN_DB
 
@@ -68,6 +76,10 @@ class LevelDetector:
     @property
     def music_threshold(self):
         return (self.floor if self.floor is not None else self.max_floor_db) + self.music_margin_db
+
+    @property
+    def release_threshold(self):
+        return (self.floor if self.floor is not None else self.max_floor_db) + self.release_margin_db
 
     @property
     def music_level(self):
@@ -84,8 +96,9 @@ class LevelDetector:
 
     # --- update ----------------------------------------------------------
     def update(self, db, now):
-        """Feed one level measurement. Returns True while music is playing
-        (level held above the music threshold for start_hold seconds)."""
+        """Feed one level measurement. Returns True while music is playing:
+        on after the level held above the music threshold for start_hold
+        seconds, off after release_hold seconds near the noise floor."""
         self.level = db
         if self._last_floor_update is None:
             self._last_floor_update = now
@@ -101,8 +114,21 @@ class LevelDetector:
             self._music.append((now, db))
         else:
             self._above_since = None
-            if db > DIGITAL_SILENCE_DB:
+            # Quiet music (between release and music threshold) is not noise
+            if db > DIGITAL_SILENCE_DB and (not self._music_on or db < self.release_threshold):
                 self._noise.append((now, db))
+
+        if not self._music_on:
+            if self._above_since is not None and now - self._above_since >= self.start_hold:
+                self._music_on = True
+                self._below_since = None
+        elif db >= self.release_threshold and not self.steady:
+            self._below_since = None
+        else:
+            self._below_since = self._below_since or now
+            if now - self._below_since >= self.release_hold:
+                self._music_on = False
+                self._below_since = None
 
         while self._noise and now - self._noise[0][0] > self.floor_window:
             self._noise.popleft()
@@ -153,7 +179,7 @@ class LevelDetector:
         self.floor = max(MIN_DB, min(self.floor, self.max_floor_db))
 
     def is_music(self, now):
-        return self._above_since is not None and now - self._above_since >= self.start_hold
+        return self._music_on
 
     def is_gap(self):
         return self.level < self.gap_threshold

@@ -1,5 +1,5 @@
 name: "Vinyl Listener (Stream)"
-version: "1.5.1-stream.3"
+version: "1.5.1-stream.4"
 slug: "vinyl_listener_stream"
 description: "Identifies vinyl from an Icecast/HTTP stream or a sound card and publishes the track to MQTT."
 arch:
