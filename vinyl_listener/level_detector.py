@@ -41,13 +41,14 @@ class LevelDetector:
     def __init__(self, music_margin_db=15.0, gap_drop_db=20.0, max_floor_db=-45.0,
                  start_hold=4.0, floor_window=600.0, floor_rise_db_per_min=1.0,
                  steady_std_db=1.5, steady_window=10.0, short_window=2.5, short_std_db=0.5, steady_rise_db_per_min=15.0,
-                 release_margin_db=6.0, release_hold=20.0):
+                 release_margin_db=6.0, release_hold=20.0, music_steady_hold=60.0):
         self.music_margin_db = music_margin_db
         # Once music is on it stays on until the level has been within
         # release_margin_db of the floor for release_hold seconds, so quiet
         # passages and fade-outs don't switch it off (hysteresis).
         self.release_margin_db = release_margin_db
         self.release_hold = release_hold
+        self.music_steady_hold = music_steady_hold
         self.gap_drop_db = gap_drop_db
         self.max_floor_db = max_floor_db
         self.start_hold = start_hold
@@ -69,6 +70,7 @@ class LevelDetector:
         self._above_since = None
         self._music_on = False
         self._below_since = None
+        self._flat_since = None
         self._last_floor_update = None
         self.level = MIN_DB
 
@@ -106,7 +108,14 @@ class LevelDetector:
         self._recent.append((now, db))
         while self._recent and now - self._recent[0][0] > self.steady_window:
             self._recent.popleft()
-        self.steady = self._is_steady(now)
+        flat = self._is_steady(now)
+        if not flat:
+            self._flat_since = None
+        else:
+            self._flat_since = self._flat_since or now
+        # While music plays, a quiet passage or synth pad can be flat for a while;
+        # only a minute of flat level (hum, hiss) counts as steady noise then.
+        self.steady = flat and (not self._music_on or now - self._flat_since >= self.music_steady_hold)
 
         above = db >= self.music_threshold and not self.steady
         if above:

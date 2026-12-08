@@ -59,6 +59,31 @@ AUDD_TOKEN = config.get('audd_api_token', '')
 detector = LevelDetector(music_margin_db=MUSIC_MARGIN_DB, gap_drop_db=GAP_DROP_DB,
                          max_floor_db=MAX_NOISE_FLOOR_DB)
 
+# Remember the learned noise floor across restarts: after an update or restart
+# during a record, quiet music would otherwise be learned as the floor.
+FLOOR_FILE = '/data/noise_floor.json'
+
+def load_floor():
+    try:
+        with open(FLOOR_FILE) as f:
+            floor = float(json.load(f)['floor'])
+        if -100 < floor <= MAX_NOISE_FLOOR_DB:
+            detector.floor = floor
+            print(f"📏 Using saved noise floor: {floor:.1f} dBFS.")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+def save_floor():
+    if detector.floor is None:
+        return
+    try:
+        with open(FLOOR_FILE, 'w') as f:
+            json.dump({'floor': round(detector.floor, 1)}, f)
+    except OSError:
+        pass
+
+load_floor()
+
 stream = None
 if AUDIO_SOURCE == 'stream':
     if not STREAM_URL:
@@ -96,6 +121,10 @@ def on_message(client, userdata, msg):
     if msg.topic == "home/vinyl/command/calibrate":
         print("👆 Relearning noise floor (triggered via Home Assistant).")
         detector.relearn()
+        try:
+            os.remove(FLOOR_FILE)
+        except OSError:
+            pass
 
 # 2. INITIALIZE CLIENTS
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -483,7 +512,8 @@ def main_loop():
     last_level_publish = 0
     last_music_published = None
     last_debug_log = 0
-    floor_announced = False
+    floor_announced = detector.floor is not None
+    last_floor_save = time.time()
 
     while True:
         now = time.time()
@@ -514,6 +544,10 @@ def main_loop():
         if detector.floor is not None and not floor_announced:
             print(f"📏 Noise floor learned: {detector.floor:.1f} dBFS. Music threshold: {detector.music_threshold:.1f} dBFS.")
             floor_announced = True
+        # Save the floor once a minute, but only while no music plays
+        if not music and now - last_floor_save >= 60:
+            save_floor()
+            last_floor_save = now
         # Music on/off right away (automations wait on it); levels every 10 s
         if music != last_music_published or now - last_level_publish >= 10:
             publish_levels(music)
